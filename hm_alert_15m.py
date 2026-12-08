@@ -128,12 +128,18 @@ def main():
 
     state = load_state()
     last_done = pd.Timestamp(state["last_candle"]) if state["last_candle"] else None
+    if "alerted" in state:
+        alerted = set(state["alerted"])
+    else:  # first run of this version: treat everything up to the last processed candle as already handled
+        alerted = {f"{k}@{r['datetime'].isoformat()}" for k, r in events
+                   if last_done is not None and r["datetime"] <= last_done}
     now = datetime.now(timezone.utc)
     sent = 0
 
     for kind, row in events:
-        if last_done is not None and row["datetime"] <= last_done:
-            continue  # already handled in an earlier run
+        key = f"{kind}@{row['datetime'].isoformat()}"
+        if key in alerted:
+            continue  # this exact signal was already alerted
         closed_at = row["datetime"] + BAR
         if (now - closed_at).total_seconds() / 60 > MAX_AGE_MIN:
             continue  # too old
@@ -146,6 +152,7 @@ def main():
                 f"HM green crossed above red, price above EMA 9 & 15"
             )
             sent += 1
+            alerted.add(key)
         elif SEND_EXIT_ALERTS:
             send_telegram(
                 f"🔴 <b>SELL (EXIT) SIGNAL - XAUUSD 15M</b>\n"
@@ -154,8 +161,10 @@ def main():
                 f"HM green crossed below red"
             )
             sent += 1
+            alerted.add(key)
 
     print(f"Alerts sent this run: {sent}")
+    state["alerted"] = sorted(alerted)[-40:]
     state["last_candle"] = last["datetime"].isoformat()
     save_state(state)
 
