@@ -52,8 +52,8 @@ jobs:
             1h)       run hm_alert_1h.py ;;
             test-15m) run hm_alert_15m.py --test ;;
             15m)      run hm_alert_15m.py ;;
-            test-4h)  run hm_alert.py --test ;;
-            4h)       run hm_alert.py ;;
+            test-4h)  run hm_alert_4h.py --test ;;
+            4h)       run hm_alert_4h.py ;;
             test-1m)  run hm_alert_1m.py --test ;;
             1m)       run hm_alert_1m.py ;;
             *)
@@ -70,5 +70,5 @@ jobs:
           git config user.name "alert-bot"
           git config user.email "alert-bot@users.noreply.github.com"
           git pull --rebase || true
-          git add hm_state.json hm_state_1m.json hm_state_15m.json hm_state_1h.json hm_state_1d.json || true
+          git add hm_state.json hm_state_1m.json hm_state_15m.json hm_state_1h.json hm_state_1d.json hm_state_4h.json hm_state_1d_ny.json || true
           git diff --cached --quiet || (git commit -m "update state" && git push)
