@@ -1,5 +1,5 @@
 """
-Hilega-Milega + 9/15 EMA -> Telegram alerts for XAU/USD DAILY
+Hilega-Milega + 9/15 EMA -> Telegram alerts for XAU/USD DAILY (TradingView NY-17:00 candles)
 
 BUY  : EMA3(RSI9) crosses ABOVE WMA21(RSI9) AND close > EMA9 AND close > EMA15
 EXIT : EMA3(RSI9) crosses BELOW WMA21(RSI9) (only if a BUY is open)
@@ -15,13 +15,14 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import pandas as pd
 import requests
+from ny_bars import fetch_hourly, build_bars
 
 SYMBOL = "XAU/USD"
-INTERVAL = "1day"
-BAR = timedelta(days=1)
+BAR_HOURS = 24
+BAR = timedelta(hours=BAR_HOURS)
 RSI_LEN = 9
 CANDLES = 500
-STATE_FILE = "hm_state_1d.json"
+STATE_FILE = "hm_state_1d_ny.json"
 SEND_EXIT_ALERTS = True
 MAX_AGE_MIN = 180   # ignore signals older than this
 
@@ -31,23 +32,8 @@ TG_CHAT = os.getenv("TELEGRAM_CHAT_ID", "")
 
 
 def fetch_candles() -> pd.DataFrame:
-    r = requests.get(
-        "https://api.twelvedata.com/time_series",
-        params={"symbol": SYMBOL, "interval": INTERVAL, "outputsize": CANDLES,
-                "timezone": "UTC", "apikey": TD_KEY},
-        timeout=30,
-    )
-    data = r.json()
-    if "values" not in data:
-        raise RuntimeError(f"Data error: {data}")
-    df = pd.DataFrame(data["values"])
-    df["datetime"] = pd.to_datetime(df["datetime"], utc=True)
-    df["close"] = df["close"].astype(float)
-    df = df.sort_values("datetime").reset_index(drop=True)
-    df = df[df["datetime"].dt.dayofweek < 5].reset_index(drop=True)  # keep Mon-Fri only (drop flat Sat/Sun filler bars)
-    now = datetime.now(timezone.utc)
-    df = df[df["datetime"] + BAR <= now].reset_index(drop=True)  # closed candles only
-    return df
+    # TradingView-style candles: rebuilt from 1H data, anchored at 17:00 New York
+    return build_bars(fetch_hourly(5000), BAR_HOURS)
 
 
 def pine_rsi(s, n):
@@ -129,12 +115,18 @@ def main():
 
     state = load_state()
     last_done = pd.Timestamp(state["last_candle"]) if state["last_candle"] else None
+    if "alerted" in state:
+        alerted = set(state["alerted"])
+    else:  # first run of this version: treat everything up to the last processed candle as already handled
+        alerted = {f"{k}@{r['datetime'].isoformat()}" for k, r in events
+                   if last_done is not None and r["datetime"] <= last_done}
     now = datetime.now(timezone.utc)
     sent = 0
 
     for kind, row in events:
-        if last_done is not None and row["datetime"] <= last_done:
-            continue  # already handled in an earlier run
+        key = f"{kind}@{row['datetime'].isoformat()}"
+        if key in alerted:
+            continue  # this exact signal was already alerted
         closed_at = row["datetime"] + BAR
         if (now - closed_at).total_seconds() / 60 > MAX_AGE_MIN:
             continue  # too old
@@ -147,6 +139,7 @@ def main():
                 f"HM green crossed above red, price above EMA 9 & 15"
             )
             sent += 1
+            alerted.add(key)
         elif SEND_EXIT_ALERTS:
             send_telegram(
                 f"🔴 <b>SELL (EXIT) SIGNAL - XAUUSD 1D</b>\n"
@@ -155,10 +148,11 @@ def main():
                 f"HM green crossed below red"
             )
             sent += 1
+            alerted.add(key)
 
     print(f"Alerts sent this run: {sent}")
+    state["alerted"] = sorted(alerted)[-40:]
     state["last_candle"] = last["datetime"].isoformat()
-    state["recent"] = [f"{r.datetime:%Y-%m-%d %a %H:%M} {r.close:.2f}" for r in df.tail(8).itertuples()]
     save_state(state)
 
 
