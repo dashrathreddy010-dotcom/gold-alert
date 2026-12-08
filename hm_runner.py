@@ -1,5 +1,5 @@
 """
-Always-on runner for the Hilega-Milega bots (4H, 1D; 15m and 1H are OFF).
+Always-on runner for the Hilega-Milega bots (1H, 4H, 1D; 15m is OFF).
 4H/1D use TradingView-style candles anchored at 17:00 New York, so their close times follow US daylight saving.
 
 Instead of waking up on GitHub's (slow, unreliable) cron, this job stays alive
@@ -174,7 +174,7 @@ def main():
     requests.get = throttled_get
     # 1H bot is switched OFF on request (hm_alert_1h.py is still in the repo; re-add it here to turn it on)
     # 15m bot is switched OFF on request (hm_alert_15m.py is still in the repo; add Bot("hm_alert_15m", 15) back to turn it on)
-    bots = [Bot("hm_alert_4h", 240, ny=True), Bot("hm_alert_1d", 1440, ny=True)]
+    bots = [Bot("hm_alert_1h", 60), Bot("hm_alert_4h", 240, ny=True), Bot("hm_alert_1d", 1440, ny=True)]
     run(bots)
 
 
